@@ -95,11 +95,12 @@ private:
     // Spring and tape seeking: Left or Right held scrubs, from the key going down to
     // it coming up. True if the key was used for that.
     bool HandleScrubKey(unsigned modifiers, unsigned vk, bool down, bool repeat);
+    bool ScrubsWith(unsigned modifiers, unsigned vk) const;
     unsigned m_scrubKey = 0;  // the arrow held for scrubbing, if any
 #ifdef __WXMSW__
-    // Its coming up on the keyboard, watched once a screen reader has passed on a
-    // release while it is still held
-    wxTimer m_scrubArrowPoll;
+    // An arrow going down or coming up on the keyboard, as the hook saw it
+    // (system_keys.h): with it watched, scrubbing goes by this
+    void OnKeyboardArrow(unsigned vk, bool down, unsigned modifiers);
 #endif
 #ifdef __WXMSW__
     // The keyboard shortcuts as a native accelerator table, so punctuation keys

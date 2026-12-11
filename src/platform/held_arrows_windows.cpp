@@ -13,21 +13,31 @@
 namespace {
 
 std::atomic<bool> g_down[2];
-std::atomic<ULONGLONG> g_lastDown[2];  // GetTickCount64() at its last press or repeat
+std::atomic<bool> g_watching{false};  // the hook is on
+ArrowHandler g_handler = nullptr;
 std::thread g_thread;
 DWORD g_threadId = 0;
 
 int ArrowIndex(DWORD vk) { return vk == VK_LEFT ? 0 : vk == VK_RIGHT ? 1 : -1; }
 
+unsigned Modifiers() {
+    unsigned modifiers = 0;
+    if (GetAsyncKeyState(VK_CONTROL) & 0x8000) modifiers |= MOD_CONTROL;
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) modifiers |= MOD_SHIFT;
+    if (GetAsyncKeyState(VK_MENU) & 0x8000) modifiers |= MOD_ALT;
+    if ((GetAsyncKeyState(VK_LWIN) | GetAsyncKeyState(VK_RWIN)) & 0x8000) modifiers |= MOD_WIN;
+    return modifiers;
+}
+
 LRESULT CALLBACK ArrowHook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION) {
         const KBDLLHOOKSTRUCT* key = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
         const int i = ArrowIndex(key->vkCode);
-        // The keyboard's own, not what a screen reader sends on
+        // The keyboard's own, not what a screen reader sends on: its going down (not
+        // its repeats) and its coming up
         if (i >= 0 && !(key->flags & LLKHF_INJECTED)) {
             const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
-            if (down) g_lastDown[i] = GetTickCount64();
-            g_down[i] = down;
+            if (down != g_down[i].exchange(down) && g_handler) g_handler(key->vkCode, down, Modifiers());
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -35,18 +45,21 @@ LRESULT CALLBACK ArrowHook(int code, WPARAM wParam, LPARAM lParam) {
 
 }  // namespace
 
-void StartWatchingArrows() {
+void StartWatchingArrows(ArrowHandler handler) {
     if (g_thread.joinable()) return;
+    g_handler = handler;
     std::promise<DWORD> started;
     std::future<DWORD> threadId = started.get_future();
     g_thread = std::thread([&started] {
         MSG msg;
         PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);  // its queue, for WM_QUIT
         HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, ArrowHook, GetModuleHandleW(nullptr), 0);
+        g_watching = hook != nullptr;
         started.set_value(GetCurrentThreadId());
         // The hook is called on this thread, while it waits here
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         }
+        g_watching = false;
         if (hook) UnhookWindowsHookEx(hook);
     });
     g_threadId = threadId.get();
@@ -60,13 +73,4 @@ void StopWatchingArrows() {
     g_down[1] = false;
 }
 
-bool ArrowHeld(unsigned vk) {
-    const int i = ArrowIndex(vk);
-    if (i < 0 || !g_down[i]) return false;
-    // Held, the key repeats. Once it has gone longer than the keyboard waits before
-    // repeating, it came up where the hook did not see it (a hook ahead of this one
-    // kept it).
-    UINT delay = 1;  // 0 to 3: 250 to 1000 ms
-    SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &delay, 0);
-    return GetTickCount64() - g_lastDown[i] < (delay + 1) * 250ULL + 250;
-}
+bool WatchingArrows() { return g_watching; }

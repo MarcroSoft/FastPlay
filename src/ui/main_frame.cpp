@@ -122,11 +122,14 @@ MainFrame::MainFrame()
     // An arrow held for scrubbing that comes up in another window: stop anyway
     Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
 #ifdef __WXMSW__
-        // The arrows held on the keyboard are watched only while the window is in front
+        // The arrows on the keyboard are watched only while the window is in front
         if (event.GetActive()) {
-            StartWatchingArrows();
+            StartWatchingArrows([](unsigned vk, bool down, unsigned modifiers) {
+                RunOnUiThread([vk, down, modifiers]() {
+                    if (g_mainFrame) g_mainFrame->OnKeyboardArrow(vk, down, modifiers);
+                });
+            });
         } else {
-            m_scrubArrowPoll.Stop();
             StopWatchingArrows();
         }
 #endif
@@ -152,13 +155,6 @@ MainFrame::MainFrame()
 #ifdef __WXMSW__
     m_scrubHotkeyPoll.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
         if (!(::GetAsyncKeyState(static_cast<int>(m_scrubHotkeyVk)) & 0x8000)) StopHotkeyScrub();
-    });
-    m_scrubArrowPoll.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-        if (m_scrubKey && ArrowHeld(m_scrubKey)) return;
-        m_scrubArrowPoll.Stop();
-        if (!m_scrubKey) return;
-        m_scrubKey = 0;
-        StopScrubbing();
     });
 #endif
 }
@@ -729,40 +725,55 @@ void MainFrame::SeekBackOrForward(int direction) {
     }
 }
 
+// The arrow scrubs: spring or tape seeking, no modifiers, and no hotkey of the
+// user's own on the key (which keeps it)
+bool MainFrame::ScrubsWith(unsigned modifiers, unsigned vk) const {
+    if ((vk != VK_LEFT && vk != VK_RIGHT) || modifiers != 0 || !IsScrubSeekMode()) return false;
+    for (const auto& hk : g_hotkeys) {
+        if (!hk.global && hk.modifiers == 0 && hk.vk == vk) return false;
+    }
+    return true;
+}
+
 bool MainFrame::HandleScrubKey(unsigned modifiers, unsigned vk, bool down, bool repeat) {
     if (vk != VK_LEFT && vk != VK_RIGHT) return false;
+#ifdef __WXMSW__
+    // With the keyboard watched, scrubbing goes by it (OnKeyboardArrow): what a
+    // screen reader passes on of the arrows is only kept from the shortcuts
+    if (WatchingArrows()) return ScrubsWith(down ? modifiers : 0, vk) || (!down && vk == m_scrubKey);
+#endif
     if (!down) {
         if (vk != m_scrubKey) return false;
-#ifdef __WXMSW__
-        // Come up only as a screen reader passes it on, after each repeat: still held
-        // on the keyboard, so scrubbing goes on until it comes up there
-        if (ArrowHeld(vk)) {
-            if (!m_scrubArrowPoll.IsRunning()) m_scrubArrowPoll.Start(15);
-            return true;
-        }
-        m_scrubArrowPoll.Stop();
-#endif
         m_scrubKey = 0;
         StopScrubbing();
         return true;
     }
-    if (modifiers != 0 || !IsScrubSeekMode()) return false;
-    // A hotkey of the user's own on the key keeps it
-    for (const auto& hk : g_hotkeys) {
-        if (!hk.global && hk.modifiers == 0 && hk.vk == vk) return false;
-    }
-    // Held, the key repeats: only its first press starts (or turns) scrubbing. (A
-    // screen reader passes the repeats on as presses, while it is held on the keyboard.)
-    bool held = repeat;
-#ifdef __WXMSW__
-    if (ArrowHeld(vk)) held = true;
-#endif
-    if (!held || vk != m_scrubKey) {
+    if (!ScrubsWith(modifiers, vk)) return false;
+    // Held, the key repeats: only its first press starts (or turns) scrubbing
+    if (!repeat || vk != m_scrubKey) {
         m_scrubKey = vk;
         StartScrubbing(vk == VK_LEFT ? -1 : 1);
     }
     return true;
 }
+
+#ifdef __WXMSW__
+void MainFrame::OnKeyboardArrow(unsigned vk, bool down, unsigned modifiers) {
+    if (!down) {
+        if (vk != m_scrubKey) return;
+        m_scrubKey = 0;
+        StopScrubbing();
+        return;
+    }
+    // (Not while a menu is open: the arrows move in it)
+    GUITHREADINFO gui = {sizeof(gui)};
+    const bool inMenu = ::GetGUIThreadInfo(::GetCurrentThreadId(), &gui) &&
+                        (gui.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE));
+    if (!IsActive() || inMenu || !ScrubsWith(modifiers, vk)) return;
+    m_scrubKey = vk;
+    StartScrubbing(vk == VK_LEFT ? -1 : 1);
+}
+#endif
 
 void MainFrame::RunCommand(int id, int param) {
     switch (id) {

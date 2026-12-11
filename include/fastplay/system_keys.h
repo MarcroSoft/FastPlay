@@ -56,16 +56,20 @@ void ClearNowPlaying();
 
 #ifdef _WIN32
 
-// The arrow keys as the keyboard has them (src/platform/held_arrows_windows.cpp).
-// A screen reader such as JAWS takes the arrows and passes one held on as a press
-// and a release for every repeat, so the window's own key messages cannot tell it
-// is still held. A low-level keyboard hook sees the keyboard's own presses ahead
-// of it. Watched while FastPlay's window is in front.
-void StartWatchingArrows();
+// The arrow keys as the keyboard has them (src/platform/held_arrows_windows.cpp),
+// for scrubbing. A screen reader such as JAWS takes the arrows and passes them on
+// as it sees fit: one held as a press and a release every quarter second, the
+// ones it held back for seconds after it came up, and now and then none at all.
+// So the window's own key messages cannot tell a held arrow. A low-level keyboard
+// hook sees the keyboard's own presses ahead of it. Watched while FastPlay's
+// window is in front: `handler` is called (on the hook's thread) when an arrow
+// goes down on the keyboard (not its repeats) and when it comes up, with the
+// modifiers (MOD_*) held.
+using ArrowHandler = void (*)(unsigned vk, bool down, unsigned modifiers);
+void StartWatchingArrows(ArrowHandler handler);
 void StopWatchingArrows();
-// True while `vk` (VK_LEFT or VK_RIGHT) is held down on the keyboard, as far as
-// the hook has seen.
-bool ArrowHeld(unsigned vk);
+// The hook is on: scrubbing goes by it, not by the window's key messages
+bool WatchingArrows();
 
 #endif
 
