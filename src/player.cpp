@@ -1443,7 +1443,8 @@ void SpeakTagComment() {
     }
 }
 
-// "128 kbps, 44100 Hz, stereo", or for a lossless file "16-bit, 44100 Hz, stereo"
+// "128 kbps, 44100 Hz, stereo", or for a lossless file "16-bit, 912 kbps, 44100 Hz,
+// stereo" (the whole file's average bitrate)
 static std::string FormatText(bool capitalized) {
     const audio::Decoder* decoder = audio::Current();
     if (!decoder) return "";
@@ -1453,7 +1454,10 @@ static std::string FormatText(bool capitalized) {
                                          : (capitalized ? "Multi-channel" : "multi-channel");
     int bitrate = GetCurrentBitrate();
     char buf[128];
-    if (bitrate > 0) {
+    if (bitrate > 0 && decoder->SourceBits() > 0) {
+        snprintf(buf, sizeof(buf), "%d-bit, %d kbps, %d Hz, %s", decoder->SourceBits(), bitrate,
+                 decoder->SourceSampleRate(), layout);
+    } else if (bitrate > 0) {
         snprintf(buf, sizeof(buf), "%d kbps, %d Hz, %s", bitrate, decoder->SourceSampleRate(), layout);
     } else if (decoder->SourceBits() > 0) {
         snprintf(buf, sizeof(buf), "%d-bit, %d Hz, %s", decoder->SourceBits(), decoder->SourceSampleRate(), layout);

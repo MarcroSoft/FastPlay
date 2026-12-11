@@ -262,6 +262,18 @@ public:
 
         m_nominalBitrate = static_cast<int>((stream->codecpar->bit_rate > 0 ? stream->codecpar->bit_rate
                                                                             : m_format->bit_rate) / 1000);
+        // Lossless (FLAC, WavPack, ALAC...): its frames are as big as the music
+        // needs, so the bitrate of the last moments goes up and down all the time.
+        // The whole file's average instead: its size, less any cover art in it,
+        // over its length.
+        if (m_bits > 0 && m_length > 0 && !m_live && m_format->pb) {
+            int64_t size = avio_size(m_format->pb);
+            for (unsigned i = 0; i < m_format->nb_streams; i++) {
+                const AVStream* s = m_format->streams[i];
+                if (s->disposition & AV_DISPOSITION_ATTACHED_PIC) size -= s->attached_pic.size;
+            }
+            if (size > 0) m_fileBitrate = static_cast<int>(size * 8 / m_length / 1000 + 0.5);
+        }
         ReadInfo();
 
         const int keep = g_liveRewindSeconds.load();
@@ -363,6 +375,7 @@ public:
     }
 
     int Bitrate() const override {
+        if (m_fileBitrate > 0) return m_fileBitrate;  // lossless: the whole file's average
         std::lock_guard<std::mutex> lock(m_infoMutex);
         return m_recentBitrate > 0 ? m_recentBitrate : m_nominalBitrate;
     }
@@ -793,6 +806,7 @@ private:
     int m_arrivals = 0;
     double m_largestArrival = 0;
     int m_nominalBitrate = 0, m_recentBitrate = 0;
+    int m_fileBitrate = 0;  // a lossless file's average (set when it opens)
     bool m_vbr = false;
 };
 

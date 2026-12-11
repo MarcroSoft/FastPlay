@@ -56,7 +56,9 @@ public:
     // The current title of an internet radio stream (its StreamTitle), if any.
     virtual std::string StreamTitle() const = 0;
     virtual std::vector<Chapter> Chapters() const = 0;
-    // The bitrate in kbps: the recent average of a VBR file, else the nominal one.
+    // The bitrate in kbps: a lossless file's average over the whole file (its frames
+    // vary with the music all the time), the recent average of a VBR file, else
+    // the nominal one.
     virtual int Bitrate() const = 0;
     virtual bool IsVbr() const = 0;
     // The source's own format, as it was before the conversion to stereo float.

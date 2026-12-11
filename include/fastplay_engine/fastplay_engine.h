@@ -178,7 +178,8 @@ FPE_API int fpe_tag(fpe_player* player, const char* name, char* buffer, int size
 
 typedef struct fpe_stream_info {
     char codec[32];       /* "mp3", "aac", "flac"... */
-    int bitrate_kbps;     /* the recent average for VBR, else the nominal one */
+    int bitrate_kbps;     /* a lossless file's average over the whole file, the recent
+                             average for VBR, else the nominal one */
     int vbr;
     int channels;         /* the source's own, before it became stereo float */
     int sample_rate;
