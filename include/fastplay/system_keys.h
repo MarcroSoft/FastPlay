@@ -64,7 +64,9 @@ void ClearNowPlaying();
 // hook sees the keyboard's own presses ahead of it. Watched while FastPlay's
 // window is in front: `handler` is called (on the hook's thread) when an arrow
 // goes down on the keyboard (not its repeats) and when it comes up, with the
-// modifiers (MOD_*) held.
+// modifiers (MOD_*) held. With JAWS running, the hook also keeps all four arrows
+// from JAWS meanwhile (not with a JAWS key held, nor in a menu), so JAWS doesn't
+// pile them up to pass on: they come to FastPlay as the keyboard sends them.
 using ArrowHandler = void (*)(unsigned vk, bool down, unsigned modifiers);
 void StartWatchingArrows(ArrowHandler handler);
 void StopWatchingArrows();
