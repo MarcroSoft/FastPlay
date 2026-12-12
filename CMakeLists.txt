@@ -527,6 +527,28 @@ if(FASTPLAY_BUILD_COMMIT)
     target_compile_definitions(FastPlay PRIVATE BUILD_COMMIT="${FASTPLAY_BUILD_COMMIT}")
 endif()
 
+# The GitHub repository updates come from (owner/name): the one this is built
+# from, so a fork's builds update from the fork's own releases. GitHub Actions
+# names it; elsewhere it is read from the origin remote. -DFASTPLAY_UPDATE_REPO
+# chooses another.
+set(FASTPLAY_UPDATE_REPO "" CACHE STRING "GitHub repository (owner/name) to take updates from")
+set(_update_repo "${FASTPLAY_UPDATE_REPO}")
+if(NOT _update_repo AND DEFINED ENV{GITHUB_REPOSITORY})
+    set(_update_repo "$ENV{GITHUB_REPOSITORY}")
+endif()
+if(NOT _update_repo)
+    execute_process(COMMAND git remote get-url origin
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE _origin_url OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(_origin_url MATCHES "github\\.com[:/]([^/]+/[^/]+)$")
+        string(REGEX REPLACE "\\.git$" "" _update_repo "${CMAKE_MATCH_1}")
+    endif()
+endif()
+if(_update_repo)
+    message(STATUS "Updates come from github.com/${_update_repo}")
+    target_compile_definitions(FastPlay PRIVATE GITHUB_REPO="${_update_repo}")
+endif()
+
 if(NOT FASTPLAY_MOBILE)
     target_link_libraries(FastPlay PRIVATE wx::core wx::base wx::adv wx::net)
     if(NOT WIN32)

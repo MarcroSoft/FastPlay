@@ -12,9 +12,13 @@
 #define BUILD_COMMIT ""
 #endif
 
+// The repository updates come from: the build sets it to the one it was built
+// from (CMakeLists.txt), so a fork's builds update from the fork
+#ifndef GITHUB_REPO
 #define GITHUB_REPO "masonasons/FastPlay"
+#endif
 // FastPlay's own release, by its tag: the repository has others (the engine's,
 // engine-latest), and the newest of all is not always FastPlay's
-#define GITHUB_API_URL "https://api.github.com/repos/masonasons/FastPlay/releases/tags/latest"
+#define GITHUB_API_URL "https://api.github.com/repos/" GITHUB_REPO "/releases/tags/latest"
 
 #endif // FASTPLAY_VERSION_H
