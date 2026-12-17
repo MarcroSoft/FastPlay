@@ -45,6 +45,11 @@ static audio::EffectChain& Chain() {
 
 static const std::vector<ParamDef>& Defs() { return audio::ParamDefs(); }
 
+bool LoadConvolutionIR(const std::wstring& path) {
+    std::wstring error;
+    return Chain().LoadImpulseResponse(path, error);
+}
+
 // Current parameter index for cycling
 static int g_currentParamIndex = 0;
 
@@ -279,6 +284,8 @@ const char* GetParamUnit(ParamId id) {
 void SetParamValue(ParamId id, float value) {
     const ParamDef* def = GetParamDef(id);
     if (!def) return;
+
+    if (!std::isfinite(value)) value = def->defaultValue;  // NaN passes the clamp
 
     // For Volume, respect the allow amplify setting
     float maxVal = def->maxValue;

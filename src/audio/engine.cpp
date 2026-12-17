@@ -30,6 +30,9 @@
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#if TARGET_OS_WATCH
+ma_backend_callbacks FastPlayWatchAudioBackend();  // miniaudio_avaudio.mm
+#endif
 #endif
 
 #include <algorithm>
@@ -399,11 +402,15 @@ ma_context* AcquireContext() {
         ma_backend nullBackend = ma_backend_null;
         const bool test = NullAudioRequested();
         ma_context_config contextConfig = ma_context_config_init();
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
         // The iPhone's audio session, for a player: sound with the ring switch
         // off and the screen locked (miniaudio's default is for a phone call)
         contextConfig.coreaudio.sessionCategory =
             g_iosSessionPlayback ? ma_ios_session_category_playback : ma_ios_session_category_none;
+#endif
+#if TARGET_OS_WATCH
+        // No Core Audio units on the watch: AVAudioEngine (miniaudio_avaudio.mm)
+        contextConfig.custom = FastPlayWatchAudioBackend();
 #endif
 #ifdef MA_ENABLE_PULSEAUDIO
         // Named so in the sound server's mixer (PulseAudio, or PipeWire's), not
@@ -1019,7 +1026,7 @@ void CloseDevice(Engine& g) {
 }
 
 void StopIdleDevice(Engine& g) {
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
 	// iOS determines Now Playing's state from the audio output. Sending silence
 	// still counts as playing, so pause the device as well as the source.
 	if (g.deviceReady && ma_device_stop(&g.device) == MA_SUCCESS) {
@@ -1073,7 +1080,7 @@ bool OpenDevice(Engine& g, const std::wstring& name, int bufferMs) {
         }
         g.ringReady = true;
     }
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || TARGET_OS_WATCH
 	// Play() starts it when there is audio to play.
 	return true;
 #else
@@ -1266,6 +1273,10 @@ void Player::Unload() {
     // A decoder blocked on the network is asked to give up, then the threads are
     // held while it goes.
     if (g.decoder) g.decoder->Abort();
+    // The decoder is destroyed after the locks below are released, as this function
+    // returns: a decoder with a thread of its own (MIDI to an output port) asks for
+    // the position, which takes mixMutex, and its destructor waits for that thread.
+    std::unique_ptr<Decoder> unloaded;
     std::unique_lock<std::mutex> mix(g.mixMutex);
     std::lock_guard<std::mutex> decode(g.decodeMutex);
     g.loaded = false;
@@ -1273,7 +1284,7 @@ void Player::Unload() {
     g.scrub.reset();
     {
         std::lock_guard<std::mutex> use(g.decoderMutex);
-        g.decoder.reset();
+        unloaded = std::move(g.decoder);
         std::lock_guard<std::mutex> feed(g.feedMutex);
         g.feedGeneration++;
         g.reverse = false;
